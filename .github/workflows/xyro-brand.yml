@@ -1,0 +1,52 @@
+name: Apply XYRO branding
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  brand:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install cairosvg pillow
+      - name: Brand the launcher
+        run: |
+          python3 - <<'PY'
+          import re, glob, io, cairosvg
+          from PIL import Image, ImageDraw
+          D = ["M180 437 L252 394 L380 372 L430 492 L555 764 L452 752 L366 548 Q325 450 270 428 Z", "M62 850 Q230 660 368 548 L604 334 L708 356 Q560 470 450 580 Q360 670 282 742 L338 741 Z"]
+          def art(size, side, bg):
+              x, y = 392 - side / 2, 556 - side / 2
+              back = f'<rect x="{x}" y="{y}" width="{side}" height="{side}" fill="#0C0B10"/>' if bg else ""
+              shade = "".join(f'<path d="{d}" fill="#4A148C" transform="translate(14 18)"/>' for d in D)
+              top = "".join(f'<path d="{d}" fill="#9333FF"/>' for d in D)
+              svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="{x} {y} {side} {side}">{back}{shade}{top}</svg>'
+              return Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode()))).convert("RGBA")
+          res = "app_mojo/src/main/res"
+          def save(img, path):
+              img.save(path, "WEBP", lossless=True)
+          for name, s in dict(mdpi=1, hdpi=1.5, xhdpi=2, xxhdpi=3, xxxhdpi=4).items():
+              folder = f"{res}/mipmap-{name}"
+              save(art(int(108 * s), 1100, False), f"{folder}/ic_launcher_foreground.webp")
+              full = art(int(48 * s), 820, True)
+              save(full, f"{folder}/ic_launcher.webp")
+              mask = Image.new("L", full.size, 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, full.width - 1, full.height - 1), fill=255)
+              full.putalpha(mask)
+              save(full, f"{folder}/ic_launcher_round.webp")
+          def edit(path, pattern, new):
+              text = open(path, encoding="utf-8").read()
+              text, n = re.subn(pattern, new, text)
+              if n:
+                  open(path, "w", encoding="utf-8").write(text)
+              return n
+          for f in glob.glob(f"{res}/values*/strings.xml"):
+              edit(f, r'(<string name="app_short_name">)[^<]*(</string>)', r"\g<1>XYRO Launcher\g<2>")
+          assert edit("app_mojo/build.gradle", r"git\.artdeell\.mjlaunch", "com.synix.xyrolauncher")
+          assert edit(f"{res}/values/ic_launcher_background.xml", r"#000000", "#0C0B10")
+          PY
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git commit -am "Brand as XYRO Launcher"
+          git push
